@@ -47,5 +47,24 @@ services:
       db:
         condition: service_healthy
 
+  # --- Ingesta: migra la base de datos y descarga el feed cada N minutos ---
+  ingesta:
+    build:
+      context: .                     # raíz del repositorio (filtrada por .dockerignore)
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file: .env                   # las variables llegan como entorno, no dentro de la imagen
+    environment:
+      # Dentro de la red de Docker la base de datos se llama "db" y escucha en el 5432.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      RUTA_DATOS_BRUTOS: /app/data/raw
+    volumes:
+      # Carpeta compartida: los JSON brutos aparecen en ./data/raw de tu ordenador.
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy   # no arranca hasta que PostgreSQL acepta conexiones
+
 volumes:
   datos_postgres:

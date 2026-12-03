@@ -1,0 +1,19 @@
+# Lo que NO se envía a Docker al construir la imagen.
+# Sobre todo: nada de secretos (.env) ni de datos.
+.env
+*.local.*
+data/
+.git/
+.venv/
+.idea/
+.vscode/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+.ruff_cache/
+# Los tests y sus JSON no hacen falta para ejecutar la ingesta.
+backend/tests/
+analisis/
+app-android/
+docs/
+infra/
