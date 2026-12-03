@@ -1,0 +1,14 @@
+# Configuración de herramientas de calidad (no es un paquete instalable).
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["app-android"]
+
+[tool.ruff.lint]
+# E/W: estilo PEP 8 · F: errores (variables sin usar...) · I: orden de imports
+# UP: sintaxis moderna de Python · B: errores típicos (bugbear)
+select = ["E", "W", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
