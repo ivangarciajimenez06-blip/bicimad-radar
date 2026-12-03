@@ -128,7 +128,7 @@ bicimad-radar/
 
 | Bloque | Contenido | Estado |
 |---|---|---|
-| 01 | Fundamentos: repositorio, exploración del feed, PostgreSQL con Docker, ingesta local, tests y CI | Pendiente |
+| 01 | Fundamentos: repositorio, exploración del feed, PostgreSQL con Docker, ingesta local, tests y CI | Hecho |
 | 02 | AWS: cuenta segura, S3, ingesta en Lambda programada, base de datos en la nube, monitorización | Pendiente |
 | 03 | Capas de datos, calidad, API FastAPI, análisis y modelo de predicción | Pendiente |
 | 04 | App Android: mapa, fichas de estación, favoritas, predicción | Pendiente |
@@ -138,5 +138,9 @@ Al terminar un bloque, actualiza la columna **Estado** y la sección siguiente.
 
 ## Estado actual
 
-- Bloque en curso: **01**
-- Notas: (se rellena al final de cada bloque)
+- Bloque en curso: **02**
+- Notas del Bloque 01:
+  - Repositorio propio creado con `git init` dentro de la carpeta (la carpeta de usuario tiene un repo git accidental que no se toca).
+  - En local, PostgreSQL de Docker en `127.0.0.1:5433` (el 5432 lo usa un PostgreSQL de Windows; `localhost` tarda 10 s por IPv6).
+  - Ingesta cada 5 min; lecturas con `last_reported = 0` se descartan. 53 tests, base de pruebas `bicimad_test`.
+  - Scripts como módulos: `python -m backend.comun.migrar`, `python -m backend.ingesta`, `python -m backend.ingesta.calidad`.

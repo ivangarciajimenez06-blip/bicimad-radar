@@ -98,3 +98,115 @@ no cambió ninguna estación, ignoró 666 lecturas repetidas e insertó 12, que 
 - Si una lectura es de una estación que no está en `estaciones`, se descarta (si no, rompería la clave foránea y con ella toda la transacción).
 - La conexión trabaja en modo *autocommit* y las transacciones se marcan con `with conexion.transaction():` para que se vea dónde empiezan y acaban.
 - Todas las consultas usan parámetros (`%(nombre)s`), nunca texto concatenado: evita la **inyección SQL**.
+
+## La ingesta en Docker
+
+### Dockerfile: capas, caché y usuario no root
+
+`backend/Dockerfile` parte de `python:3.12-slim` (Python oficial sobre Debian reducido). Cada instrucción crea una **capa**:
+Docker guarda cada capa en caché y, al reconstruir, reutiliza todas las que no han cambiado.
+Por eso se copia **primero `requirements.txt`** y se instalan las dependencias, y **después** el código:
+si solo cambia el código (lo habitual), la capa de dependencias se reutiliza y la imagen se construye en segundos.
+
+El contenedor se ejecuta con el usuario **`bicimad` (uid 10001), no con `root`**. Si alguien aprovechara un fallo del programa,
+no tendría permisos de administrador dentro del contenedor. Comprobado con `docker compose exec ingesta id`.
+
+`.dockerignore` evita enviar a Docker el `.env` (secretos), `data/`, `.venv`, `.git`, los tests y la documentación:
+la imagen solo lleva lo necesario para ejecutar la ingesta.
+
+### El servicio `ingesta` de Docker Compose
+
+- Espera a que `db` esté *healthy* (`depends_on: condition: service_healthy`).
+- Al arrancar aplica las migraciones y luego ejecuta la ingesta cada `INTERVALO_INGESTA_MINUTOS` (5) minutos
+  (`backend/ingesta/programador.py`). Descuenta lo que tarda cada ejecución para mantener el ritmo.
+- Abre una conexión nueva en cada vuelta: si PostgreSQL se reinicia, la siguiente ejecución funciona sola.
+- Atiende la señal `SIGTERM` que envía Docker al parar: termina enseguida en vez de esperar a que Docker lo mate a los 10 s.
+- Recibe las variables del `.env` como entorno (no van dentro de la imagen) y cambia `POSTGRES_HOST` a `db`,
+  que es el nombre del servicio dentro de la red de Docker.
+- Comparte la carpeta `./data` con tu ordenador, así los JSON brutos se ven en `data/raw/`.
+- Esto es una solución sencilla para local; en producción (Bloque 2) lo hará **AWS EventBridge**.
+
+Logs: `docker compose logs -f ingesta`. Las horas de los logs del contenedor están en **UTC** (una hora menos que en Madrid en invierno).
+
+## Tests
+
+53 tests con `pytest`, en cuatro archivos:
+
+| Archivo | Qué prueba | ¿Base de datos? |
+|---|---|---|
+| `test_modelos.py` | Los modelos aceptan los datos reales y rechazan los malos (negativos, coordenadas fuera de Madrid, campos que faltan, `last_reported = 0`) | No |
+| `test_descarga.py` | Reintentos con espera creciente, no reintentar 4xx, URL leídas del índice, User-Agent, ruta del JSON bruto | No |
+| `test_ingesta_bd.py` | Ingesta completa, idempotencia, solo lecturas nuevas, upsert, datos malos descartados, descarga fallida registrada | Sí |
+| `test_calidad.py` | Cada comprobación de calidad detecta su problema y no da falsos positivos con los datos reales | Sí |
+
+### Por qué los tests no usan internet
+
+- **Repetibles**: el feed cambia cada pocos segundos. Con los JSON grabados (`backend/tests/fixtures/`), el resultado esperado es siempre el mismo (p. ej. "679 estaciones y 678 lecturas").
+- **Rápidos y fiables**: no dependen de la red ni de que el servidor de BiciMAD funcione en ese momento. Los 53 tests tardan unos 3 segundos.
+- **Respetuosos**: no cargamos el servidor público cada vez que alguien ejecuta los tests.
+- **Permiten probar los fallos**: con `httpx.MockTransport` simulamos errores 503, 404 o respuestas que no son JSON, cosa imposible de forzar con el servidor real.
+
+La descarga se sustituye gracias a la **inyección de dependencias** (`ejecutar_ingesta(..., descargar=descarga_falsa(...))`).
+En la CI la URL del feed es falsa a propósito (`https://feed-falso.invalid/...`): si algún test intentase salir a internet, fallaría.
+
+### Base de datos de pruebas separada
+
+Los tests de base de datos usan `bicimad_test` (variable `POSTGRES_DB_TEST`), otra base dentro del mismo PostgreSQL de Docker.
+Al empezar la sesión de tests se crea si no existe, se vacía entera y se migra; cada test empieza con las tablas vacías (`TRUNCATE`).
+Hay una protección: si `POSTGRES_DB_TEST` fuese igual que `POSTGRES_DB`, los tests se niegan a ejecutarse. **Nunca tocan la base de desarrollo.**
+
+## Integración continua (CI)
+
+`.github/workflows/ci.yml` se ejecuta en GitHub en cada push y pull request:
+
+1. Arranca un PostgreSQL 16 desechable como *service* (con su healthcheck).
+2. Instala Python 3.12 y las dependencias de `requirements.txt` (con caché de pip).
+3. `ruff check .` (errores y estilo) y `ruff format --check .` (formato).
+4. `pytest -v`.
+
+No usa ningún secreto: la contraseña de ese PostgreSQL es de usar y tirar. Los permisos del workflow son de solo lectura.
+Si algo falla, GitHub marca el commit en rojo: nadie puede romper el proyecto sin enterarse.
+
+## Comprobaciones de calidad
+
+`python -m backend.ingesta.calidad` revisa los datos ya guardados:
+
+- **Ejecuciones fallidas o atascadas** (en curso desde hace más de 30 minutos: el proceso murió).
+- **Huecos** entre ejecuciones consecutivas mayores que el doble del intervalo (10 minutos): la ingesta estuvo parada.
+- **Estaciones sin lecturas recientes** (por defecto, 1 hora; se cambia con `--horas-sin-lecturas`).
+- **Lecturas imposibles**: bicis + anclajes por encima de la capacidad, o un `last_reported` posterior al momento de la descarga.
+
+Limitación conocida: la capacidad se compara con la **actual** de la estación (no guardamos el historial de capacidades).
+
+## Resultados reales (3/12/2026)
+
+- Feed: 679 estaciones, `ttl` de unos 10–15 s → intervalo de ingesta de **5 minutos**.
+- Prueba del Paso 7: el contenedor hizo **8 ejecuciones en 35 minutos** (10:07–10:42 UTC), todas correctas.
+  Cada una insertó entre 663 y 666 lecturas nuevas e ignoró entre 12 y 15 repetidas (estaciones que no habían informado en esos 5 minutos).
+- Total tras la prueba: 679 estaciones, **6.005 lecturas** y 10 ejecuciones (2 manuales + 8 del contenedor). La tabla de lecturas ocupa 1.160 kB (unos 198 bytes por fila, índices incluidos).
+- `calidad.py`: 0 ejecuciones fallidas, 0 huecos, 0 lecturas imposibles y 12 estaciones sin lecturas en la última hora
+  (la virtual y 11 fuera de servicio que dejaron de informar entre el 20/11 y el 2/12).
+- 53 tests en verde en unos 3 segundos; `ruff` sin errores.
+
+## Decisiones tomadas por ambigüedad
+
+- El repositorio se creó con `git init` dentro de la carpeta (no había clon de GitHub). Falta añadir el remoto y subirlo.
+- `httpx` en lugar de `requests` (timeouts claros y `MockTransport` para los tests).
+- PostgreSQL publicado en el **5433** de Windows y conexión a `127.0.0.1` (ver más arriba).
+- Las lecturas con `last_reported = 0` se descartan (no se pueden situar en el tiempo).
+- Además de lo pedido, se guardan bicis/anclajes averiados y el `ejecucion_id` de cada lectura.
+- Scripts ejecutados como módulos (`python -m backend.comun.migrar`) en vez de por ruta.
+- `pytest` y `ruff` están en `requirements.txt`, así que también se instalan en la imagen Docker. Se podrían separar en un `requirements-dev.txt`.
+- `actionlint` no se pudo ejecutar; el workflow se validó con Python y simulando la CI en una copia limpia.
+
+## Guion para una entrevista (2 minutos)
+
+> "BiciMAD Radar empieza con un pipeline de datos en local. Exploré primero el feed GBFS de BiciMAD: 679 estaciones, se regenera cada
+> unos 10 segundos y tiene rarezas, como una estación virtual sin fecha de lectura. Con eso diseñé el modelo en PostgreSQL:
+> una tabla de estaciones con los datos fijos, otra de lecturas que crece, y otra que registra cada ejecución.
+> La ingesta lee del índice las URL, descarga con reintentos y espera creciente, guarda primero el JSON bruto, valida cada fila
+> con pydantic y descarta lo inválido sin romperse, y carga todo en una transacción. Es idempotente: una restricción única por
+> estación y `last_reported` más `ON CONFLICT DO NOTHING` impiden duplicados aunque se ejecute dos veces.
+> Todo corre en Docker Compose, con un contenedor sin root que ingesta cada 5 minutos. Tengo 53 tests que no usan internet
+> (JSON grabados y transportes HTTP simulados) y una base de pruebas separada, y GitHub Actions los ejecuta en cada push con un
+> PostgreSQL real. Por último, un script de calidad detecta ejecuciones fallidas, huecos y lecturas imposibles."
