@@ -1,0 +1,51 @@
+# Entorno local de BiciMAD Radar.
+# Arranque:  docker compose up -d
+# Parada:    docker compose down          (los datos se conservan en el volumen)
+# Borrado:   docker compose down -v       (¡borra también los datos!)
+#
+# Las variables ${...} se leen del archivo .env de la raíz (copia de .env.example).
+
+services:
+  # --- Base de datos PostgreSQL 16 ---
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      # Solo accesible desde este ordenador (127.0.0.1), en el puerto POSTGRES_PORT (5433).
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      # Volumen con nombre: los datos sobreviven aunque se borre el contenedor.
+      - datos_postgres:/var/lib/postgresql/data
+    healthcheck:
+      # pg_isready responde OK cuando PostgreSQL ya acepta conexiones.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # --- Adminer: ver la base de datos desde el navegador (solo en local) ---
+  adminer:
+    image: adminer:4.8.1
+    restart: unless-stopped
+    environment:
+      # Servidor que aparece rellenado por defecto en el formulario de acceso.
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "127.0.0.1:${ADMINER_PORT}:8080"
+    healthcheck:
+      # La imagen no trae healthcheck: comprobamos que la página responde usando el PHP de la imagen.
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost:8080') === false ? 1 : 0);"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  datos_postgres:
