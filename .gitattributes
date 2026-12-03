@@ -1,0 +1,32 @@
+# Normaliza los finales de línea: en el repositorio siempre LF,
+# y cada sistema operativo los convierte al hacer checkout.
+* text=auto
+
+# Scripts que se ejecutan en Linux (Docker, CI): siempre LF
+*.sh text eol=lf
+*.py text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Scripts de Windows: siempre CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binarios: git no debe tocarlos ni intentar mostrar diferencias
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.parquet binary
+*.pkl binary
+*.joblib binary
+*.jar binary
+*.keystore binary
+*.jks binary

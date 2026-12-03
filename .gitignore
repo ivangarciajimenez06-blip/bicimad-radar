@@ -1,0 +1,64 @@
+# ==========================================================
+# Seguridad (obligatorio, ver CLAUDE.md): nunca subir secretos ni datos
+# ==========================================================
+.env
+*.local.*
+local.properties
+*.keystore
+*.jks
+google-services.json
+.aws/
+data/
+
+# ==========================================================
+# Python (basado en la plantilla oficial de GitHub)
+# ==========================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+ENV/
+
+# Tests y cobertura
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Herramientas de calidad
+.ruff_cache/
+.mypy_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# ==========================================================
+# Editores y sistema operativo
+# ==========================================================
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ==========================================================
+# Android (Bloque 4)
+# ==========================================================
+.gradle/
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
