@@ -83,10 +83,18 @@ def urls_de_feeds(indice: dict) -> dict[str, str]:
         raise ErrorDescarga(mensaje) from error
 
 
-def descargar_feeds(config: Configuracion) -> FeedsDescargados:
-    """Descarga el índice y, a partir de él, los feeds de información y de estado."""
+def descargar_feeds(
+    config: Configuracion, transporte: httpx.BaseTransport | None = None
+) -> FeedsDescargados:
+    """Descarga el índice y, a partir de él, los feeds de información y de estado.
+
+    `transporte` solo se usa en los tests: un transporte falso que responde con
+    JSON grabados, para probar la descarga completa sin salir a internet.
+    """
     cabeceras = {"User-Agent": config.user_agent}
-    with httpx.Client(timeout=config.timeout_descarga_segundos, headers=cabeceras) as cliente:
+    with httpx.Client(
+        timeout=config.timeout_descarga_segundos, headers=cabeceras, transport=transporte
+    ) as cliente:
         indice = descargar_json(cliente, config.gbfs_url, config.intentos_descarga)
         urls = urls_de_feeds(indice)
         for necesario in ("station_information", "station_status"):
