@@ -34,6 +34,12 @@ class Configuracion(BaseSettings):
     intervalo_ingesta_minutos: int = Field(default=5, ge=1)
     ruta_datos_brutos: Path = Path("data/raw")
     log_level: str = "INFO"
+    # Con este User-Agent nos identificamos ante el servidor de BiciMAD.
+    user_agent: str = "BiciMAD-Radar/0.1 (proyecto de portfolio)"
+    # Segundos máximos de espera por cada petición HTTP.
+    timeout_descarga_segundos: float = Field(default=15, gt=0)
+    # Intentos por petición antes de darla por fallida (con espera creciente entre ellos).
+    intentos_descarga: int = Field(default=3, ge=1)
 
 
 @lru_cache

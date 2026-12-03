@@ -15,6 +15,8 @@ from pathlib import Path
 import psycopg
 
 from backend.comun.bd import conectar
+from backend.comun.config import obtener_configuracion
+from backend.comun.logs import configurar_logs
 
 CARPETA_SQL = Path(__file__).resolve().parent.parent / "sql"
 # Solo archivos con el formato NNN_nombre.sql
@@ -60,7 +62,7 @@ def aplicar_migraciones(conexion: psycopg.Connection, carpeta: Path = CARPETA_SQ
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    configurar_logs(obtener_configuracion().log_level)
     with conectar() as conexion:
         aplicadas = aplicar_migraciones(conexion)
     if aplicadas:

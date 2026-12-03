@@ -60,3 +60,41 @@ Son la última barrera: aunque el código Python tuviese un error, la base de da
 **Nombres**: `station_id` y `last_reported` conservan el nombre de GBFS para que se vea de dónde salen; el resto está en español.
 Además de lo que pedía el bloque, se guardan `bicis_averiadas` y `anclajes_averiados` (son baratos y permiten comprobar la calidad)
 y `ejecucion_id` en cada lectura (para saber qué ejecución la trajo).
+
+## La ingesta
+
+`python -m backend.ingesta` hace **una** ejecución:
+
+1. Registra el inicio en `ejecuciones_ingesta` (se guarda enseguida: aunque luego falle todo, queda constancia del intento).
+2. Descarga `gbfs.json` y, de las URL que publica, `station_information` y `station_status`.
+   - `timeout` de 15 s por petición, `User-Agent` propio del proyecto.
+   - **Reintentos con espera creciente** (1 s, 2 s...): si el servidor falla un momento (error 5xx, sin conexión, timeout),
+     se vuelve a intentar. Los errores 4xx no se reintentan porque repetir no los arregla.
+3. Guarda la **copia bruta** de `station_status` en `data/raw/AAAA/MM/DD/HHMMSS_station_status.json`, antes de validar nada:
+   si mañana cambiamos las reglas, podemos reprocesar el pasado. Está detrás de una sola función (`guardar_json_bruto`)
+   que en el Bloque 2 se cambiará por una que escriba en S3.
+4. **Valida** cada estación y cada lectura con modelos `pydantic`. Lo que no cumple se descarta, se cuenta y se explica en el log
+   (p. ej. la estación virtual 2477, con `last_reported = 0`), sin romper la ejecución.
+5. Guarda en **una sola transacción** (o entra todo o nada):
+   - **Upsert** de `estaciones`: `INSERT ... ON CONFLICT (station_id) DO UPDATE ... WHERE ... IS DISTINCT FROM ...`.
+     Inserta las nuevas y actualiza las existentes **solo si algo ha cambiado**, así `fecha_actualizacion` es fiable.
+   - Inserción de lecturas con `ON CONFLICT (station_id, last_reported) DO NOTHING`: las repetidas se ignoran.
+6. Cierra la ejecución como `correcta` o `fallida` con sus contadores (o el error).
+
+### Idempotencia
+
+Una operación es **idempotente** si hacerla dos veces deja el mismo resultado que hacerla una. Nuestra ingesta lo es:
+si el feed no ha cambiado, la segunda ejecución no añade nada. Es importante porque en producción una ejecución puede
+repetirse (un reintento de AWS, alguien que la lanza a mano...) y no queremos datos duplicados que falseen los análisis.
+
+Prueba real (3/12/2026): la 1ª ejecución guardó 679 estaciones y 678 lecturas (1 descartada). La 2ª, 22 segundos después,
+no cambió ninguna estación, ignoró 666 lecturas repetidas e insertó 12, que eran lecturas realmente nuevas
+(las 12 tenían un `last_reported` posterior). Cada ejecución tardó unos 0,5 segundos.
+
+### Otras decisiones
+
+- **Inyección de dependencias**: `ejecutar_ingesta` recibe como parámetros la función de descarga y la de guardado del bruto.
+  En producción son las reales; en los tests se cambian por otras que leen los JSON grabados.
+- Si una lectura es de una estación que no está en `estaciones`, se descarta (si no, rompería la clave foránea y con ella toda la transacción).
+- La conexión trabaja en modo *autocommit* y las transacciones se marcan con `with conexion.transaction():` para que se vea dónde empiezan y acaban.
+- Todas las consultas usan parámetros (`%(nombre)s`), nunca texto concatenado: evita la **inyección SQL**.
