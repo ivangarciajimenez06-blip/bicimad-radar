@@ -1,0 +1,17 @@
+# Dependencias del backend de BiciMAD Radar (Python 3.12).
+# Versiones FIJADAS (==) para que el proyecto se instale igual en cualquier sitio:
+# en tu ordenador, en Docker y en la CI.
+
+# --- Descarga del feed GBFS ---
+httpx==0.29.0
+
+# --- Validación de datos y configuración ---
+pydantic==2.14.4
+pydantic-settings==2.16.3
+
+# --- PostgreSQL (versión 3 del driver, con binarios precompilados) ---
+psycopg[binary]==3.3.9
+
+# --- Calidad: tests y linter ---
+pytest==9.2.0
+ruff==0.17.6
